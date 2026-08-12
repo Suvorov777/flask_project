@@ -1,6 +1,8 @@
 # what_to_watch/opinions_app.py
 
 import os
+import csv
+import click
 from datetime import datetime
 from random import randrange
 from dotenv import load_dotenv
@@ -12,6 +14,7 @@ from flask import Flask, redirect, render_template, url_for, abort
 from flask_wtf import FlaskForm
 from wtforms import StringField, SubmitField, TextAreaField, URLField
 from wtforms.validators import DataRequired, Length, Optional
+from flask_migrate import Migrate
 
 load_dotenv()
 
@@ -21,6 +24,7 @@ app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('SQLALCHEMY_DATABASE_URI')
 app.config['SECRET_KEY']  = os.getenv('SECRET_KEY')
 
 db = SQLAlchemy(app)
+migrate = Migrate(app, db)
 
 class Opinion(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -28,6 +32,7 @@ class Opinion(db.Model):
     text = db.Column(db.Text, unique=True, nullable=False)
     source = db.Column(db.String(256))
     timestamp = db.Column(db.DateTime, index=True, default=datetime.utcnow)
+    added_by = db.Column(db.String(64))
 
 @app.route('/')
 def index_view():
@@ -87,7 +92,7 @@ class OpinionForm(FlaskForm):
     )
     submit = SubmitField('Добавить')
 
-    @app.errorhandler(500)
+@app.errorhandler(500)
 def internal_error(error):
     # Ошибка 500 возникает в нештатных ситуациях на сервере. 
     # Например, провалилась валидация данных.
@@ -99,6 +104,31 @@ def internal_error(error):
     # Пользователь получит и код HTTP-ответа 500.
     return render_template('500.html'), 500
 
+@app.errorhandler(404)
+def page_not_found(error):
+    # При ошибке 404 в качестве ответа вернётся страница, созданная
+    # на основе шаблона 404.html и код HTTP-ответа 404.
+    return render_template('404.html'), 404
+
+@app.cli.command('load_opinions')
+def load_opinions_command():
+    """Функция загрузки мнений в базу данных."""
+    # Открыть файл.
+    with open('opinions.csv', encoding='utf-8') as f:
+        # Создать итерируемый объект, который отображает каждую строку
+        # в качестве словаря с ключами из шапки файла.
+        reader = csv.DictReader(f)
+        # Для подсчёта строк добавить счётчик.
+        counter = 0
+        for row in reader:
+            # Распакованный словарь использовать
+            # для создания экземпляра модели Opinion.
+            opinion = Opinion(**row)
+            # Добавить объект в сессию и закоммитить
+            db.session.add(opinion)
+            db.session.commit()
+            counter += 1
+    click.echo(f'Загружено мнений: {counter}') 
 
 if __name__ == '__main__':
     app.run()
